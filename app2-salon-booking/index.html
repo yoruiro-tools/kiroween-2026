@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>予約・顧客台帳 | Yoruiro Ledger Kit</title>
+<link rel="stylesheet" href="../skeleton/yoruiro-base.css">
+<style>
+  .cal{width:100%; border-collapse:collapse; table-layout:fixed}
+  .cal th{background:#f0f4f8; color:var(--ink-sub); font-size:12px; padding:6px; border:1px solid var(--line-soft)}
+  .cal td{border:1px solid var(--line-soft); vertical-align:top; height:86px; padding:4px; cursor:pointer; background:#fff}
+  .cal td:hover{background:#f5f9fd}
+  .cal td.today{outline:2px solid var(--accent-2); outline-offset:-2px}
+  .cal td.sel{background:#eaf2fa}
+  .cal td.dim{background:#f7f9fb; color:#9fb0c1; cursor:default}
+  .cal .dnum{font-weight:700; font-size:12px}
+  .cal .chip{display:block; font-size:11px; background:#eef4fa; border-left:3px solid var(--accent-2); padding:1px 4px; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .cal .chip.done{border-left-color:var(--ok); background:#eef7f1}
+  .cal .chip.cancel{border-left-color:var(--danger); background:#fbf0ef; color:var(--ink-sub); text-decoration:line-through}
+  .cal .more{font-size:11px; color:var(--ink-sub)}
+</style>
+</head>
+<body>
+<header class="appbar">
+  <div>
+    <div class="brand">YORUIRO LEDGER KIT — APP 2</div>
+    <h1>予約・顧客台帳</h1>
+  </div>
+  <div class="bizname" id="bizName"></div>
+</header>
+
+<main>
+  <div class="tabs noprint" id="tabs">
+    <button data-tab="cal" class="on">予約カレンダー</button>
+    <button data-tab="list">予約一覧</button>
+    <button data-tab="cust">顧客台帳</button>
+    <button data-tab="sales">売上集計</button>
+    <button data-tab="settings">設定</button>
+  </div>
+
+  <!-- ===== Calendar tab ===== -->
+  <section id="tab-cal">
+    <div class="panel">
+      <h2><span id="calTitle">カレンダー</span> <span class="spacer"></span>
+        <span class="noprint">
+          <button class="btn ghost small" id="prevMonth">◀ 前月</button>
+          <button class="btn ghost small" id="thisMonthBtn">今月</button>
+          <button class="btn ghost small" id="nextMonth">翌月 ▶</button>
+        </span>
+      </h2>
+      <table class="cal" id="calTable"></table>
+    </div>
+    <div class="panel">
+      <h2 id="dayTitle">選択日の予約</h2>
+      <div id="dayList"></div>
+    </div>
+  </section>
+
+  <!-- ===== List tab ===== -->
+  <section id="tab-list" style="display:none">
+    <div class="panel noprint">
+      <h2 id="formTitle">予約を追加</h2>
+      <form id="resForm">
+        <div class="formgrid">
+          <label class="f">日付<input type="date" id="fDate" required></label>
+          <label class="f">時刻<input type="time" id="fTime" required></label>
+          <label class="f">お客様名<input type="text" id="fName" list="custNames" required placeholder="例: 山田 花子">
+            <datalist id="custNames"></datalist></label>
+          <label class="f">電話番号（任意）<input type="tel" id="fPhone" placeholder="例: 090-0000-0000"></label>
+          <label class="f">メニュー
+            <select id="fMenu">
+              <option>カット</option><option>カラー</option><option>パーマ</option>
+              <option>トリートメント</option><option>ヘッドスパ</option><option>その他</option>
+            </select></label>
+          <label class="f">料金（円）<input type="number" id="fPrice" min="0" step="100" placeholder="0"></label>
+          <label class="f">ステータス
+            <select id="fStatus">
+              <option value="booked">予約</option><option value="done">来店済み</option><option value="cancel">キャンセル</option>
+            </select></label>
+          <label class="f">メモ<input type="text" id="fMemo" placeholder="例: 前回と同じ色で"></label>
+        </div>
+        <div class="toolbar" style="margin-top:12px">
+          <button type="submit" class="btn" id="submitBtn">予約を追加</button>
+          <button type="button" class="btn ghost" id="cancelEdit" style="display:none">編集をやめる</button>
+        </div>
+        <p class="muted">お客様名が顧客台帳にない場合は、予約の追加と同時に台帳へ自動登録されます。</p>
+      </form>
+    </div>
+    <div class="panel">
+      <h2>予約一覧</h2>
+      <div class="toolbar noprint">
+        <input type="month" id="listMonth">
+        <input type="search" id="q" placeholder="名前・メニューで検索" style="min-width:180px">
+        <span class="spacer"></span>
+        <button class="btn ghost small" id="exportCsv">CSV書き出し</button>
+        <button class="btn ghost small" id="printBtn">印刷</button>
+      </div>
+      <div style="overflow-x:auto">
+        <table class="grid">
+          <thead><tr><th>日時</th><th>お客様</th><th>メニュー</th><th class="num">料金</th><th>ステータス</th><th>メモ</th><th class="noprint"></th></tr></thead>
+          <tbody id="resBody"></tbody>
+        </table>
+      </div>
+      <div class="empty" id="resEmpty" style="display:none">該当する予約がありません。</div>
+    </div>
+  </section>
+
+  <!-- ===== Customers tab ===== -->
+  <section id="tab-cust" style="display:none">
+    <div class="panel noprint">
+      <h2>顧客を追加</h2>
+      <form id="custForm">
+        <div class="formgrid">
+          <label class="f">お名前<input type="text" id="cName" required placeholder="例: 山田 花子"></label>
+          <label class="f">電話番号<input type="tel" id="cPhone" placeholder="例: 090-0000-0000"></label>
+          <label class="f">メモ（好み・注意点）<input type="text" id="cMemo" placeholder="例: ショート希望、金属アレルギー"></label>
+          <label class="f">&nbsp;<span><button type="submit" class="btn">追加する</button></span></label>
+        </div>
+      </form>
+    </div>
+    <div class="panel">
+      <h2>顧客台帳</h2>
+      <div style="overflow-x:auto">
+        <table class="grid">
+          <thead><tr><th>お名前</th><th>電話番号</th><th class="num">来店回数</th><th class="num">累計売上</th><th>最終来店</th><th>メモ</th><th class="noprint"></th></tr></thead>
+          <tbody id="custBody"></tbody>
+        </table>
+      </div>
+      <div class="empty" id="custEmpty" style="display:none">顧客がまだ登録されていません。</div>
+    </div>
+  </section>
+
+  <!-- ===== Sales tab ===== -->
+  <section id="tab-sales" style="display:none">
+    <div class="panel">
+      <h2>月次サマリー <span class="spacer"></span>
+        <span class="noprint"><input type="month" id="salesMonth"></span>
+      </h2>
+      <div class="cards" id="salesCards"></div>
+    </div>
+    <div class="panel">
+      <h2>メニュー別（当月・来店済み）</h2>
+      <div style="overflow-x:auto">
+        <table class="grid">
+          <thead><tr><th>メニュー</th><th class="num">件数</th><th class="num">売上</th></tr></thead>
+          <tbody id="menuBody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>月別推移</h2>
+      <div style="overflow-x:auto">
+        <table class="grid">
+          <thead><tr><th>月</th><th class="num">予約</th><th class="num">来店済み</th><th class="num">キャンセル</th><th class="num">売上</th></tr></thead>
+          <tbody id="trendBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== Settings tab ===== -->
+  <section id="tab-settings" style="display:none">
+    <div class="panel">
+      <h2>設定</h2>
+      <div class="formgrid">
+        <label class="f">店舗名（ヘッダー表示）<input type="text" id="setBiz" placeholder="例: サロン夜色"></label>
+        <label class="f">&nbsp;<span><button class="btn" id="saveSettings">設定を保存</button></span></label>
+      </div>
+      <p class="muted">データはこの端末のブラウザ内にだけ保存されます。定期的にCSV書き出しでバックアップを取ることをおすすめします。</p>
+    </div>
+  </section>
+</main>
+
+<footer class="appfoot">Yoruiro Ledger Kit — App 2 予約・顧客台帳 / © 2026 Yoruiro Tools (MIT License)</footer>
+
+<script src="../skeleton/yoruiro-base.js"></script>
+<script>
+(function () {
+  'use strict';
+  var NS = 'salon-booking';
+  var resStore = new YBase.Store(NS);
+  var custStore = new YBase.Store(NS + '-customers');
+  var $ = function (id) { return document.getElementById(id); };
+  var editingId = null;
+  var calCursor = YBase.thisMonth(); /* YYYY-MM */
+  var selDate = YBase.today();
+
+  var STATUS = { booked: ['予約', 'wait'], done: ['来店済み', 'ok'], cancel: ['キャンセル', 'ng'] };
+  function badge(st) { var s = STATUS[st] || STATUS.booked; return '<span class="badge ' + s[1] + '">' + s[0] + '</span>'; }
+  function allRes() { return resStore.all().slice().sort(function (a, b) { return ((a.date + a.time) < (b.date + b.time)) ? -1 : 1; }); }
+  function findCustomer(name) {
+    var list = custStore.all();
+    for (var i = 0; i < list.length; i++) { if (list[i].name === name) return list[i]; }
+    return null;
+  }
+  function ensureCustomer(name, phone) {
+    var c = findCustomer(name);
+    if (!c) { c = custStore.add({ name: name, phone: phone || '', memo: '' }); }
+    else if (phone && !c.phone) { custStore.update(c.id, { phone: phone }); }
+    return c;
+  }
+
+  /* ---------- tabs ---------- */
+  $('tabs').addEventListener('click', function (e) {
+    var t = e.target.getAttribute('data-tab');
+    if (!t) return;
+    var btns = this.querySelectorAll('button');
+    for (var i = 0; i < btns.length; i++) btns[i].classList.toggle('on', btns[i].getAttribute('data-tab') === t);
+    ['cal', 'list', 'cust', 'sales', 'settings'].forEach(function (k) { $('tab-' + k).style.display = (k === t ? '' : 'none'); });
+    render();
+  });
+
+  /* ---------- calendar ---------- */
+  function renderCalendar() {
+    var p = calCursor.split('-'); var y = Number(p[0]), m = Number(p[1]) - 1;
+    $('calTitle').textContent = y + '年' + (m + 1) + '月の予約';
+    var first = new Date(y, m, 1);
+    var startDay = first.getDay();
+    var days = new Date(y, m + 1, 0).getDate();
+    var byDay = YBase.groupBy(allRes(), function (r) { return r.date; });
+    var html = '<tr><th>日</th><th>月</th><th>火</th><th>水</th><th>木</th><th>金</th><th>土</th></tr><tr>';
+    var i, d;
+    for (i = 0; i < startDay; i++) html += '<td class="dim"></td>';
+    for (d = 1; d <= days; d++) {
+      var ds = y + '-' + ('0' + (m + 1)).slice(-2) + '-' + ('0' + d).slice(-2);
+      var rs = (byDay[ds] || []).filter(function (r) { return r.status !== 'cancel'; });
+      var chips = rs.slice(0, 2).map(function (r) {
+        return '<span class="chip ' + (r.status === 'done' ? 'done' : '') + '">' + YBase.esc(r.time) + ' ' + YBase.esc(r.customerName) + '</span>';
+      }).join('');
+      if (rs.length > 2) chips += '<span class="more">他' + (rs.length - 2) + '件</span>';
+      html += '<td data-date="' + ds + '" class="' + (ds === YBase.today() ? 'today' : '') + (ds === selDate ? ' sel' : '') + '">' +
+        '<span class="dnum">' + d + '</span>' + chips + '</td>';
+      if ((startDay + d) % 7 === 0 && d < days) html += '</tr><tr>';
+    }
+    var tail = (startDay + days) % 7;
+    if (tail) { for (i = 0; i < 7 - tail; i++) html += '<td class="dim"></td>'; }
+    html += '</tr>';
+    $('calTable').innerHTML = html;
+
+    $('dayTitle').textContent = selDate + ' の予約';
+    var dayRes = (byDay[selDate] || []);
+    $('dayList').innerHTML = dayRes.length ? dayRes.map(function (r) {
+      return '<p style="margin:6px 0">' + badge(r.status) + ' <strong>' + YBase.esc(r.time) + '</strong> ' +
+        YBase.esc(r.customerName) + ' — ' + YBase.esc(r.menu) + '（' + YBase.yen(r.price) + '）' +
+        (r.memo ? ' <span class="muted">' + YBase.esc(r.memo) + '</span>' : '') + '</p>';
+    }).join('') : '<p class="muted">この日の予約はありません。</p>';
+  }
+  $('calTable').addEventListener('click', function (e) {
+    var td = e.target.closest ? e.target.closest('td[data-date]') : null;
+    if (!td) return;
+    selDate = td.getAttribute('data-date');
+    $('fDate').value = selDate;
+    renderCalendar();
+  });
+  function shiftCal(delta) {
+    var p = calCursor.split('-'); var d = new Date(Number(p[0]), Number(p[1]) - 1 + delta, 1);
+    calCursor = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2);
+    renderCalendar();
+  }
+  $('prevMonth').addEventListener('click', function () { shiftCal(-1); });
+  $('nextMonth').addEventListener('click', function () { shiftCal(1); });
+  $('thisMonthBtn').addEventListener('click', function () { calCursor = YBase.thisMonth(); selDate = YBase.today(); renderCalendar(); });
+
+  /* ---------- reservation list + form ---------- */
+  function renderList() {
+    var m = $('listMonth').value || YBase.thisMonth();
+    var q = ($('q').value || '').trim();
+    var rows = allRes().filter(function (r) { return YBase.monthKey(r.date) === m; })
+      .filter(function (r) { return !q || (r.customerName + ' ' + r.menu).indexOf(q) >= 0; });
+    $('resBody').innerHTML = rows.map(function (r) {
+      return '<tr><td>' + YBase.esc(r.date) + ' ' + YBase.esc(r.time) + '</td>' +
+        '<td>' + YBase.esc(r.customerName) + '</td><td>' + YBase.esc(r.menu) + '</td>' +
+        '<td class="num">' + YBase.yen(r.price) + '</td><td>' + badge(r.status) + '</td>' +
+        '<td>' + YBase.esc(r.memo || '') + '</td>' +
+        '<td class="noprint" style="white-space:nowrap">' +
+        '<button class="btn ghost small" data-edit="' + r.id + '">編集</button> ' +
+        '<button class="btn danger small" data-del="' + r.id + '">削除</button></td></tr>';
+    }).join('');
+    $('resEmpty').style.display = rows.length ? 'none' : 'block';
+    $('custNames').innerHTML = custStore.all().map(function (c) { return '<option value="' + YBase.esc(c.name) + '">'; }).join('');
+  }
+  function resetForm() {
+    editingId = null;
+    $('resForm').reset();
+    $('fDate').value = selDate || YBase.today();
+    $('fTime').value = '10:00';
+    $('formTitle').textContent = '予約を追加';
+    $('submitBtn').textContent = '予約を追加';
+    $('cancelEdit').style.display = 'none';
+  }
+  $('resForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var name = $('fName').value.trim();
+    if (!name) { YBase.toast('お客様名を入れてください'); return; }
+    ensureCustomer(name, $('fPhone').value.trim());
+    var rec = {
+      date: $('fDate').value, time: $('fTime').value, customerName: name,
+      menu: $('fMenu').value, price: Number($('fPrice').value) || 0,
+      status: $('fStatus').value, memo: $('fMemo').value.trim()
+    };
+    if (editingId) { resStore.update(editingId, rec); YBase.toast('更新しました'); }
+    else { resStore.add(rec); YBase.toast('予約を追加しました'); }
+    selDate = rec.date; calCursor = YBase.monthKey(rec.date);
+    resetForm(); render();
+  });
+  $('cancelEdit').addEventListener('click', resetForm);
+  $('resBody').addEventListener('click', function (e) {
+    var ed = e.target.getAttribute('data-edit'), del = e.target.getAttribute('data-del');
+    if (ed) {
+      var r = resStore.get(ed);
+      if (r) {
+        editingId = ed;
+        $('fDate').value = r.date; $('fTime').value = r.time; $('fName').value = r.customerName;
+        $('fMenu').value = r.menu; $('fPrice').value = r.price; $('fStatus').value = r.status; $('fMemo').value = r.memo || '';
+        var c = findCustomer(r.customerName); $('fPhone').value = c ? (c.phone || '') : '';
+        $('formTitle').textContent = '予約を編集'; $('submitBtn').textContent = '更新する'; $('cancelEdit').style.display = '';
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }
+    if (del && YBase.confirmDialog('この予約を削除しますか？')) { resStore.remove(del); render(); YBase.toast('削除しました'); }
+  });
+  $('listMonth').addEventListener('change', renderList);
+  $('q').addEventListener('input', renderList);
+  $('printBtn').addEventListener('click', function () { window.print(); });
+
+  var COLS = [
+    { key: 'date', label: '日付' }, { key: 'time', label: '時刻' }, { key: 'customerName', label: 'お客様名' },
+    { key: 'menu', label: 'メニュー' }, { key: 'price', label: '料金' }, { key: 'status', label: 'ステータス' }, { key: 'memo', label: 'メモ' }
+  ];
+  $('exportCsv').addEventListener('click', function () { YBase.download('salon-reservations.csv', YBase.toCSV(allRes(), COLS)); });
+
+  /* ---------- customers ---------- */
+  function renderCustomers() {
+    var done = allRes().filter(function (r) { return r.status === 'done'; });
+    var byName = YBase.groupBy(done, function (r) { return r.customerName; });
+    var list = custStore.all().slice().sort(function (a, b) { return a.name < b.name ? -1 : 1; });
+    $('custBody').innerHTML = list.map(function (c) {
+      var rs = byName[c.name] || [];
+      var last = rs.length ? rs[rs.length - 1].date : '—';
+      return '<tr><td>' + YBase.esc(c.name) + '</td><td>' + YBase.esc(c.phone || '') + '</td>' +
+        '<td class="num">' + rs.length + '</td>' +
+        '<td class="num">' + YBase.yen(YBase.sumBy(rs, function (r) { return r.price; })) + '</td>' +
+        '<td>' + YBase.esc(last) + '</td><td>' + YBase.esc(c.memo || '') + '</td>' +
+        '<td class="noprint"><button class="btn danger small" data-cdel="' + c.id + '">削除</button></td></tr>';
+    }).join('');
+    $('custEmpty').style.display = list.length ? 'none' : 'block';
+  }
+  $('custForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var name = $('cName').value.trim();
+    if (!name) return;
+    if (findCustomer(name)) { YBase.toast('同名の顧客がすでに登録されています'); return; }
+    custStore.add({ name: name, phone: $('cPhone').value.trim(), memo: $('cMemo').value.trim() });
+    this.reset(); render(); YBase.toast('顧客を追加しました');
+  });
+  $('custBody').addEventListener('click', function (e) {
+    var del = e.target.getAttribute('data-cdel');
+    if (del && YBase.confirmDialog('この顧客を台帳から削除しますか？（予約履歴は残ります）')) { custStore.remove(del); render(); }
+  });
+
+  /* ---------- sales ---------- */
+  function renderSales() {
+    var m = $('salesMonth').value || YBase.thisMonth();
+    var rows = allRes().filter(function (r) { return YBase.monthKey(r.date) === m; });
+    var done = rows.filter(function (r) { return r.status === 'done'; });
+    var cards = [
+      ['予約件数', rows.filter(function (r) { return r.status !== 'cancel'; }).length + ' <small>件</small>'],
+      ['来店済み', done.length + ' <small>件</small>'],
+      ['キャンセル', rows.filter(function (r) { return r.status === 'cancel'; }).length + ' <small>件</small>'],
+      ['売上（来店済み）', YBase.yen(YBase.sumBy(done, function (r) { return r.price; }))],
+      ['客単価', YBase.yen(done.length ? Math.round(YBase.sumBy(done, function (r) { return r.price; }) / done.length) : 0)]
+    ];
+    $('salesCards').innerHTML = cards.map(function (c) { return '<div class="card"><div class="k">' + c[0] + '</div><div class="v">' + c[1] + '</div></div>'; }).join('');
+    var byMenu = YBase.groupBy(done, function (r) { return r.menu; });
+    $('menuBody').innerHTML = Object.keys(byMenu).sort().map(function (k) {
+      return '<tr><td>' + YBase.esc(k) + '</td><td class="num">' + byMenu[k].length + '</td><td class="num">' + YBase.yen(YBase.sumBy(byMenu[k], function (r) { return r.price; })) + '</td></tr>';
+    }).join('') || '<tr><td colspan="3" class="muted">来店済みの記録がありません</td></tr>';
+
+    var byMonth = YBase.groupBy(allRes(), function (r) { return YBase.monthKey(r.date); });
+    $('trendBody').innerHTML = Object.keys(byMonth).sort().reverse().map(function (k) {
+      var rs = byMonth[k], dn = rs.filter(function (r) { return r.status === 'done'; });
+      return '<tr><td>' + k.replace('-', '年') + '月</td>' +
+        '<td class="num">' + rs.filter(function (r) { return r.status !== 'cancel'; }).length + '</td>' +
+        '<td class="num">' + dn.length + '</td>' +
+        '<td class="num">' + rs.filter(function (r) { return r.status === 'cancel'; }).length + '</td>' +
+        '<td class="num">' + YBase.yen(YBase.sumBy(dn, function (r) { return r.price; })) + '</td></tr>';
+    }).join('') || '<tr><td colspan="5" class="muted">記録がありません</td></tr>';
+  }
+  $('salesMonth').addEventListener('change', renderSales);
+
+  /* ---------- settings ---------- */
+  function renderSettings() {
+    var s = YBase.settings(NS);
+    $('setBiz').value = s.bizName || '';
+    $('bizName').textContent = s.bizName || '';
+  }
+  $('saveSettings').addEventListener('click', function () {
+    YBase.settings(NS, { bizName: $('setBiz').value.trim() });
+    renderSettings(); YBase.toast('設定を保存しました');
+  });
+
+  function render() { renderSettings(); renderCalendar(); renderList(); renderCustomers(); renderSales(); }
+
+  $('listMonth').value = YBase.thisMonth();
+  $('salesMonth').value = YBase.thisMonth();
+  resetForm();
+  render();
+})();
+</script>
+</body>
+</html>
