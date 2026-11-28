@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>配達記録・経費台帳 | Yoruiro Ledger Kit</title>
+<link rel="stylesheet" href="../skeleton/yoruiro-base.css">
+<style>
+  .monthbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .monthbar input[type="month"]{font-size:15px;font-weight:600}
+</style>
+</head>
+<body>
+<header class="appbar">
+  <div>
+    <div class="brand">YORUIRO LEDGER KIT — APP 1</div>
+    <h1>配達記録・経費台帳</h1>
+  </div>
+  <div class="bizname" id="bizName"></div>
+</header>
+
+<main>
+  <div class="panel noprint">
+    <h2>設定</h2>
+    <div class="formgrid">
+      <label class="f">屋号・名前（ヘッダー表示）
+        <input type="text" id="setBiz" placeholder="例: 夜色配送">
+      </label>
+      <label class="f">車両リース代（月額・円）<input type="number" id="setLease" min="0" step="1" placeholder="0"></label>
+      <label class="f">&nbsp;<span><button class="btn" id="saveSettings">設定を保存</button></span></label>
+    </div>
+    <p class="muted">月額の固定費（リース代など）は月次集計の経費に自動で加算されます。データはこの端末のブラウザ内にだけ保存されます。</p>
+  </div>
+
+  <div class="panel">
+    <h2>月次サマリー <span class="spacer"></span>
+      <span class="monthbar noprint">
+        <button class="btn ghost small" id="prevMonth">◀ 前月</button>
+        <input type="month" id="monthPick">
+        <button class="btn ghost small" id="nextMonth">翌月 ▶</button>
+      </span>
+    </h2>
+    <div class="cards" id="summaryCards"></div>
+    <p class="muted" id="summaryNote"></p>
+  </div>
+
+  <div class="panel noprint">
+    <h2 id="formTitle">日次記録を追加</h2>
+    <form id="recForm">
+      <div class="formgrid">
+        <label class="f">日付<input type="date" id="fDate" required></label>
+        <label class="f">配達件数<input type="number" id="fCount" min="0" step="1" placeholder="0"></label>
+        <label class="f">走行距離（km）<input type="number" id="fDist" min="0" step="0.1" placeholder="0"></label>
+        <label class="f">報酬・売上（円）<input type="number" id="fIncome" min="0" step="1" placeholder="0"></label>
+        <label class="f">ガソリン代（円）<input type="number" id="fFuel" min="0" step="1" placeholder="0"></label>
+        <label class="f">高速・駐車場代（円）<input type="number" id="fToll" min="0" step="1" placeholder="0"></label>
+        <label class="f">その他経費（円）<input type="number" id="fOther" min="0" step="1" placeholder="0"></label>
+        <label class="f">メモ<input type="text" id="fMemo" placeholder="例: 雨で件数少なめ"></label>
+      </div>
+      <div class="toolbar" style="margin-top:12px">
+        <button type="submit" class="btn" id="submitBtn">記録する</button>
+        <button type="button" class="btn ghost" id="cancelEdit" style="display:none">編集をやめる</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="panel">
+    <h2>記録一覧</h2>
+    <div class="toolbar noprint">
+      <input type="search" id="q" placeholder="メモ・日付で検索" style="min-width:200px">
+      <span class="spacer"></span>
+      <button class="btn ghost small" id="exportCsv">CSV書き出し</button>
+      <label class="btn ghost small" style="margin:0">CSV読み込み<input type="file" id="importCsv" accept=".csv" style="display:none"></label>
+      <button class="btn ghost small" id="printBtn">印刷</button>
+    </div>
+    <div style="overflow-x:auto">
+      <table class="grid" id="recTable">
+        <thead><tr>
+          <th>日付</th><th class="num">件数</th><th class="num">走行km</th><th class="num">売上</th>
+          <th class="num">ガソリン</th><th class="num">高速等</th><th class="num">その他</th><th class="num">経費計</th><th class="num">差引</th>
+          <th>メモ</th><th class="noprint"></th>
+        </tr></thead>
+        <tbody id="recBody"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="recEmpty" style="display:none">この月の記録はまだありません。</div>
+  </div>
+
+  <div class="panel">
+    <h2>月別推移</h2>
+    <div style="overflow-x:auto">
+      <table class="grid">
+        <thead><tr><th>月</th><th class="num">稼働日</th><th class="num">件数</th><th class="num">走行km</th><th class="num">売上</th><th class="num">変動経費</th><th class="num">固定費</th><th class="num">差引</th></tr></thead>
+        <tbody id="trendBody"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+
+<footer class="appfoot">Yoruiro Ledger Kit — App 1 配達記録・経費台帳 / © 2026 Yoruiro Tools (MIT License)</footer>
+
+<script src="../skeleton/yoruiro-base.js"></script>
+<script>
+(function () {
+  'use strict';
+  var NS = 'delivery-log';
+  var store = new YBase.Store(NS);
+  var editingId = null;
+  var $ = function (id) { return document.getElementById(id); };
+
+  function settings() { return YBase.settings(NS); }
+  function expenses(r) { return (Number(r.fuel) || 0) + (Number(r.toll) || 0) + (Number(r.other) || 0); }
+  function month() { return $('monthPick').value || YBase.thisMonth(); }
+  function shiftMonth(delta) {
+    var p = month().split('-'); var d = new Date(Number(p[0]), Number(p[1]) - 1 + delta, 1);
+    $('monthPick').value = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2);
+    render();
+  }
+
+  function renderSettings() {
+    var s = settings();
+    $('setBiz').value = s.bizName || '';
+    $('setLease').value = s.leaseMonthly != null ? s.leaseMonthly : '';
+    $('bizName').textContent = s.bizName || '';
+  }
+
+  function render() {
+    renderSettings();
+    var m = month();
+    var all = store.all().slice().sort(function (a, b) { return (a.date || '') < (b.date || '') ? -1 : 1; });
+    var rows = all.filter(function (r) { return YBase.monthKey(r.date) === m; });
+
+    /* summary */
+    var s = settings();
+    var lease = Number(s.leaseMonthly) || 0;
+    var tCount = YBase.sumBy(rows, function (r) { return r.count; });
+    var tDist = YBase.sumBy(rows, function (r) { return r.dist; });
+    var tIncome = YBase.sumBy(rows, function (r) { return r.income; });
+    var tVar = YBase.sumBy(rows, expenses);
+    var profit = tIncome - tVar - lease;
+    var per = tCount > 0 ? Math.round(tIncome / tCount) : 0;
+    var cards = [
+      ['稼働日数', rows.length + ' <small>日</small>'],
+      ['配達件数', YBase.num(tCount) + ' <small>件</small>'],
+      ['走行距離', YBase.num(Math.round(tDist * 10) / 10) + ' <small>km</small>'],
+      ['売上', YBase.yen(tIncome)],
+      ['経費（変動＋固定）', YBase.yen(tVar + lease)],
+      ['差引', YBase.yen(profit)],
+      ['1件あたり売上', YBase.yen(per)]
+    ];
+    $('summaryCards').innerHTML = cards.map(function (c) {
+      return '<div class="card"><div class="k">' + c[0] + '</div><div class="v">' + c[1] + '</div></div>';
+    }).join('');
+    $('summaryNote').textContent = lease > 0 ? ('固定費（リース代 ' + YBase.yen(lease) + '/月）を経費に含めて計算しています。') : '';
+
+    /* list */
+    var q = ($('q').value || '').trim();
+    var view = rows.filter(function (r) { return !q || (r.date + ' ' + (r.memo || '')).indexOf(q) >= 0; });
+    $('recBody').innerHTML = view.slice().reverse().map(function (r) {
+      var ex = expenses(r);
+      return '<tr>' +
+        '<td>' + YBase.esc(r.date) + '</td>' +
+        '<td class="num">' + YBase.num(r.count) + '</td>' +
+        '<td class="num">' + YBase.num(r.dist) + '</td>' +
+        '<td class="num">' + YBase.yen(r.income) + '</td>' +
+        '<td class="num">' + YBase.yen(r.fuel) + '</td>' +
+        '<td class="num">' + YBase.yen(r.toll) + '</td>' +
+        '<td class="num">' + YBase.yen(r.other) + '</td>' +
+        '<td class="num">' + YBase.yen(ex) + '</td>' +
+        '<td class="num">' + YBase.yen((Number(r.income) || 0) - ex) + '</td>' +
+        '<td>' + YBase.esc(r.memo || '') + '</td>' +
+        '<td class="noprint" style="white-space:nowrap">' +
+          '<button class="btn ghost small" data-edit="' + r.id + '">編集</button> ' +
+          '<button class="btn danger small" data-del="' + r.id + '">削除</button>' +
+        '</td></tr>';
+    }).join('');
+    $('recEmpty').style.display = view.length ? 'none' : 'block';
+
+    /* trend */
+    var byMonth = YBase.groupBy(all, function (r) { return YBase.monthKey(r.date); });
+    var keys = Object.keys(byMonth).sort().reverse();
+    $('trendBody').innerHTML = keys.map(function (k) {
+      var rs = byMonth[k];
+      var inc = YBase.sumBy(rs, function (r) { return r.income; });
+      var varEx = YBase.sumBy(rs, expenses);
+      return '<tr><td>' + k.replace('-', '年') + '月</td>' +
+        '<td class="num">' + rs.length + '</td>' +
+        '<td class="num">' + YBase.num(YBase.sumBy(rs, function (r) { return r.count; })) + '</td>' +
+        '<td class="num">' + YBase.num(Math.round(YBase.sumBy(rs, function (r) { return r.dist; }) * 10) / 10) + '</td>' +
+        '<td class="num">' + YBase.yen(inc) + '</td>' +
+        '<td class="num">' + YBase.yen(varEx) + '</td>' +
+        '<td class="num">' + YBase.yen(lease) + '</td>' +
+        '<td class="num">' + YBase.yen(inc - varEx - lease) + '</td></tr>';
+    }).join('') || '<tr><td colspan="8" class="muted">記録がありません</td></tr>';
+  }
+
+  function fillForm(r) {
+    $('fDate').value = r.date || ''; $('fCount').value = r.count || '';
+    $('fDist').value = r.dist || ''; $('fIncome').value = r.income || '';
+    $('fFuel').value = r.fuel || ''; $('fToll').value = r.toll || '';
+    $('fOther').value = r.other || ''; $('fMemo').value = r.memo || '';
+  }
+  function resetForm() {
+    editingId = null;
+    $('recForm').reset();
+    $('fDate').value = YBase.today();
+    $('formTitle').textContent = '日次記録を追加';
+    $('submitBtn').textContent = '記録する';
+    $('cancelEdit').style.display = 'none';
+  }
+
+  $('recForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var rec = {
+      date: $('fDate').value,
+      count: Number($('fCount').value) || 0,
+      dist: Number($('fDist').value) || 0,
+      income: Number($('fIncome').value) || 0,
+      fuel: Number($('fFuel').value) || 0,
+      toll: Number($('fToll').value) || 0,
+      other: Number($('fOther').value) || 0,
+      memo: $('fMemo').value.trim()
+    };
+    if (!rec.date) { YBase.toast('日付を入れてください'); return; }
+    if (editingId) { store.update(editingId, rec); YBase.toast('更新しました'); }
+    else { store.add(rec); YBase.toast('記録しました'); }
+    if (YBase.monthKey(rec.date) !== month()) { $('monthPick').value = YBase.monthKey(rec.date); }
+    resetForm(); render();
+  });
+  $('cancelEdit').addEventListener('click', resetForm);
+  $('recBody').addEventListener('click', function (e) {
+    var ed = e.target.getAttribute('data-edit');
+    var del = e.target.getAttribute('data-del');
+    if (ed) {
+      var r = store.get(ed);
+      if (r) { editingId = ed; fillForm(r); $('formTitle').textContent = '記録を編集'; $('submitBtn').textContent = '更新する'; $('cancelEdit').style.display = ''; window.scrollTo({ top: 0, behavior: 'smooth' }); }
+    }
+    if (del) {
+      if (YBase.confirmDialog('この記録を削除しますか？')) { store.remove(del); if (editingId === del) resetForm(); render(); YBase.toast('削除しました'); }
+    }
+  });
+  $('saveSettings').addEventListener('click', function () {
+    YBase.settings(NS, { bizName: $('setBiz').value.trim(), leaseMonthly: Number($('setLease').value) || 0 });
+    render(); YBase.toast('設定を保存しました');
+  });
+  $('prevMonth').addEventListener('click', function () { shiftMonth(-1); });
+  $('nextMonth').addEventListener('click', function () { shiftMonth(1); });
+  $('monthPick').addEventListener('change', render);
+  $('q').addEventListener('input', render);
+  $('printBtn').addEventListener('click', function () { window.print(); });
+
+  var COLS = [
+    { key: 'date', label: '日付' }, { key: 'count', label: '配達件数' }, { key: 'dist', label: '走行距離km' },
+    { key: 'income', label: '売上' }, { key: 'fuel', label: 'ガソリン代' }, { key: 'toll', label: '高速・駐車場代' },
+    { key: 'other', label: 'その他経費' }, { key: 'memo', label: 'メモ' }
+  ];
+  $('exportCsv').addEventListener('click', function () {
+    var rows = store.all().slice().sort(function (a, b) { return (a.date || '') < (b.date || '') ? -1 : 1; });
+    YBase.download('delivery-log.csv', YBase.toCSV(rows, COLS));
+  });
+  $('importCsv').addEventListener('change', function () {
+    var file = this.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var rows = YBase.parseCSV(reader.result);
+      var added = 0;
+      rows.slice(1).forEach(function (c) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(c[0] || '')) return;
+        store.add({ date: c[0], count: Number(c[1]) || 0, dist: Number(c[2]) || 0, income: Number(c[3]) || 0, fuel: Number(c[4]) || 0, toll: Number(c[5]) || 0, other: Number(c[6]) || 0, memo: c[7] || '' });
+        added++;
+      });
+      this.value = '';
+      render(); YBase.toast(added + '件を取り込みました');
+    }.bind(this);
+    reader.readAsText(file, 'UTF-8');
+  });
+
+  $('monthPick').value = YBase.thisMonth();
+  resetForm();
+  render();
+})();
+</script>
+</body>
+</html>
