@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yoruiro Ledger Kit — 小規模事業者のための台帳キット</title>
+<link rel="stylesheet" href="skeleton/yoruiro-base.css">
+</head>
+<body>
+<header class="appbar">
+  <div>
+    <div class="brand">YORUIRO LEDGER KIT</div>
+    <h1>小規模事業者のための台帳キット</h1>
+  </div>
+</header>
+<main>
+  <div class="panel">
+    <h2>このキットについて</h2>
+    <p>業務台帳に共通する土台（データ保存・一覧/検索・集計・CSV入出力・印刷・設定）を1つのスケルトンにまとめ、その上に業種別のアプリを載せた開発キットです。アプリはすべてブラウザだけで動き、データは利用者の端末内に保存されます。サーバーもアカウントも不要です。</p>
+  </div>
+  <div class="panel">
+    <h2>収録アプリ</h2>
+    <p><strong>App 1 — <a href="app1-delivery-log/">配達記録・経費台帳</a></strong><br>
+    配送ドライバー向け。日々の配達件数・走行距離・売上と、ガソリン代などの経費を記録し、日次・月次で集計します。月額固定費（車両リース代など）も差引計算に含められます。</p>
+    <p><strong>App 2 — <a href="app2-salon-booking/">予約・顧客台帳</a></strong><br>
+    小規模サロン向け。予約カレンダー、顧客台帳（来店回数・累計売上・最終来店日を自動集計）、メニュー別・月別の売上集計を備えます。</p>
+  </div>
+  <div class="panel">
+    <h2>土台（スケルトン）</h2>
+    <p><code>skeleton/yoruiro-base.js</code>（保存・集計・CSV・表示ヘルパー）と <code>skeleton/yoruiro-base.css</code>（業務ソフト水準の共通UI）が全アプリ共通の基盤です。新しい業種の台帳アプリは、この土台の上に「記録項目と画面」だけを実装して作れます。</p>
+  </div>
+</main>
+<footer class="appfoot">© 2026 Yoruiro Tools — MIT License</footer>
+</body>
+</html>
